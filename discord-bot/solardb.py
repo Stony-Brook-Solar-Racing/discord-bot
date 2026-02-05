@@ -144,37 +144,48 @@ class solardb:
             members = self.people_in()
             for person in members:
                 id_hash = person[0]
-                # Get time delta
+                # Get time details including VIP status
                 cur.execute(
                     """
-                            SELECT last_swipe, shop_time
-                            FROM members
-                            WHERE id_hash = %s
-                            """,
+                    SELECT last_swipe, shop_time, is_vip, vip_time
+                    FROM members
+                    WHERE id_hash = %s
+                    """,
                     (id_hash,),
                 )
-                time = cur.fetchone()
-                time_delta = datetime.now() - time[0]
-                total_time = (
-                    time[1] + time_delta
+                data = cur.fetchone()
+                last_swipe, current_shop_time, is_vip, current_vip_time = data
+
+                time_delta = datetime.now() - last_swipe
+
+                # Logic: Cap at 1 hour if shop closes on them
+                session_time = (
+                    time_delta
                     if time_delta < timedelta(hours=1)
-                    else time[1] + timedelta(hours=1)
+                    else timedelta(hours=1)
                 )
+
+                new_shop_time = current_shop_time + session_time
+
+                # Calculate VIP time
+                new_vip_time = current_vip_time
+                if is_vip:
+                    new_vip_time += session_time
 
                 # Sign the person out and update their time
                 cur.execute(
                     """
-                            UPDATE members
-                            SET in_shop = False, shop_time = %s
-                            WHERE id_hash = %s
-                            """,
-                    (total_time, id_hash),
+                    UPDATE members
+                    SET in_shop = False, shop_time = %s, vip_time = %s
+                    WHERE id_hash = %s
+                    """,
+                    (new_shop_time, new_vip_time, id_hash),
                 )
                 cur.execute(
                     """
-                            INSERT INTO logs
-                            VALUES (%s, %s, %s, False, NOW())
-                            """,
+                    INSERT INTO logs
+                    VALUES (%s, %s, %s, False, NOW())
+                    """,
                     (id_hash, person[1], person[2]),
                 )
 
@@ -186,7 +197,7 @@ class solardb:
         with self.connection.cursor() as cur:
             cur.execute(
                 """
-                SELECT last_swipe, shop_time
+                SELECT last_swipe, shop_time, is_vip, vip_time
                 FROM members
                 WHERE first_name = %s AND last_name = %s
                 """,
@@ -196,15 +207,62 @@ class solardb:
             row = cur.fetchone()
             if row is None:
                 return None
-            total_time = row[1] + timedelta(hours=hour)
+
+            # unpack
+            _, current_shop_time, is_vip, current_vip_time = row
+            added_delta = timedelta(hours=hour)
+
+            new_shop_time = current_shop_time + added_delta
+
+            # Add to VIP time if they are VIP
+            new_vip_time = current_vip_time
+            if is_vip:
+                new_vip_time += added_delta
+
             cur.execute(
                 """
                 UPDATE members
-                SET in_shop = False, shop_time = %s
+                SET in_shop = False, shop_time = %s, vip_time = %s
                 WHERE first_name = %s AND last_name = %s
                 """,
-                (total_time, first_name, last_name),
+                (new_shop_time, new_vip_time, first_name, last_name),
             )
 
             self.connection.commit()
         return 1
+
+    def get_vip_leaderboard(self):
+        with self.connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT first_name, last_name, vip_time
+                FROM members
+                WHERE is_vip = True
+                ORDER BY vip_time DESC
+                """
+            )
+            people = cur.fetchall()
+            return people
+
+    def set_vip_status(self, first_name, last_name, status: bool):
+        first_name = first_name.lower()
+        last_name = last_name.lower()
+        with self.connection.cursor() as cur:
+            # Check existence first
+            cur.execute(
+                "SELECT id_hash FROM members WHERE first_name = %s AND last_name = %s",
+                (first_name, last_name),
+            )
+            if cur.fetchone() is None:
+                return False
+
+            cur.execute(
+                """
+                UPDATE members
+                SET is_vip = %s
+                WHERE first_name = %s AND last_name = %s
+                """,
+                (status, first_name, last_name),
+            )
+            self.connection.commit()
+            return True

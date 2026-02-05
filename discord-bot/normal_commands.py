@@ -3,8 +3,10 @@ import re
 import interactions
 from interactions import (
     Extension,
+    OptionType,
     SlashContext,
     slash_command,
+    slash_option,
     Embed,
     Button,
     ButtonStyle,
@@ -18,15 +20,18 @@ from solardb import solardb
 PREV_ID = "lb_prev"
 NEXT_ID = "lb_next"
 
+VIP_PREV_ID = "vip_lb_prev"
+VIP_NEXT_ID = "vip_lb_next"
 
-def create_leaderboard_embed(people, page=1, items_per_page=25):
+
+def create_leaderboard_embed(people, page=1, items_per_page=25, title="Leaderboard"):
     total_pages = (len(people) - 1) // items_per_page + 1
     start = (page - 1) * items_per_page
     end = start + items_per_page
     page_data = people[start:end]
 
     if not page_data:
-        return Embed(title="Leaderboard", description="No data available.")
+        return Embed(title=title, description="No data available.")
 
     lines = []
     max_name_length = max(len(f"{p[0]} {p[1]}") for p in page_data)
@@ -81,16 +86,29 @@ class NonAdmin(Extension):
             components=spread_to_rows(*components),
         )
 
-    @component_callback(re.compile(f"({PREV_ID}|{NEXT_ID})_(\d+)"))
+    @component_callback(
+        re.compile(f"({PREV_ID}|{NEXT_ID}|{VIP_PREV_ID}|{VIP_NEXT_ID})_(\d+)")
+    )
     async def on_leaderboard_nav(self, ctx: interactions.ComponentContext):
         custom_id = ctx.custom_id
-        action, page_num = custom_id.rsplit("_", 1)
-        page_num = int(page_num)
+        action_parts = custom_id.rsplit("_", 1)
+        action_base = action_parts[0]
+        page_num = int(action_parts[1])
 
-        people = solardb().get_leaderboard()
+        if "vip" in action_base:
+            people = solardb().get_vip_leaderboard()
+            title = "VIP Leaderboard"
+            prev_id = VIP_PREV_ID
+            next_id = VIP_NEXT_ID
+        else:
+            people = solardb().get_leaderboard()
+            title = "Leaderboard"
+            prev_id = PREV_ID
+            next_id = NEXT_ID
+
         total_pages = (len(people) - 1) // 25 + 1
 
-        if action == PREV_ID:
+        if action_base == prev_id:
             new_page = max(1, page_num - 1)
         else:
             new_page = min(total_pages, page_num + 1)
@@ -102,16 +120,68 @@ class NonAdmin(Extension):
             Button(
                 style=ButtonStyle.SECONDARY,
                 label="Previous",
-                custom_id=f"{PREV_ID}_{new_page}",
+                custom_id=f"{prev_id}_{new_page}",
             ),
             Button(
                 style=ButtonStyle.SECONDARY,
                 label="Next",
-                custom_id=f"{NEXT_ID}_{new_page}",
+                custom_id=f"{next_id}_{new_page}",
             ),
         ]
 
         await ctx.edit_origin(
-            embed=create_leaderboard_embed(people, page=new_page),
+            embed=create_leaderboard_embed(people, page=new_page, title=title),
             components=spread_to_rows(*new_components),
+        )
+
+    @slash_command(name="join_vip", description="Opt yourself in as a VIP member")
+    @slash_option(
+        name="first_name",
+        description="Your first name as it appears in the system",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    @slash_option(
+        name="last_name",
+        description="Your last name as it appears in the system",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    async def join_vip(self, ctx: SlashContext, first_name: str, last_name: str):
+        result = solardb().set_vip_status(first_name, last_name, True)
+        if result:
+            await ctx.send(
+                f"Welcome to the club! {first_name} {last_name} is now a VIP.",
+                ephemeral=True,
+            )
+        else:
+            await ctx.send(
+                f"Could not find member {first_name} {last_name}.", ephemeral=True
+            )
+
+    @interactions.slash_command(
+        name="vip_leaderboard", description="View the VIP time leaderboard"
+    )
+    async def vip_leaderboard(self, ctx: SlashContext):
+        people = solardb().get_vip_leaderboard()
+
+        current_page = 1
+        components = [
+            Button(
+                style=ButtonStyle.SECONDARY,
+                label="Previous",
+                custom_id=f"{VIP_PREV_ID}_{current_page}",
+            ),
+            Button(
+                style=ButtonStyle.SECONDARY,
+                label="Next",
+                custom_id=f"{VIP_NEXT_ID}_{current_page}",
+            ),
+        ]
+
+        await ctx.send(
+            embed=create_leaderboard_embed(
+                people, page=current_page, title="VIP Leaderboard"
+            ),
+            components=spread_to_rows(*components),
         )

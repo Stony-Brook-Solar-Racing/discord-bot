@@ -279,3 +279,30 @@ class SolarRacing(Extension):
             response_text += f"{t_id}\. {t_content}\n"
 
         await ctx.send(response_text)
+
+    @slash_command(name="set_vip", description="Set a member's VIP status")
+    @slash_option(
+        name="first_name",
+        description="first name of person",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    @slash_option(
+        name="last_name",
+        description="last name of person",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    @slash_option(
+        name="status",
+        description="True for VIP, False for regular",
+        required=True,
+        opt_type=OptionType.BOOLEAN,
+    )
+    @admin_only()
+    async def set_vip(self, ctx: SlashContext, first_name, last_name, status):
+        result = solardb().set_vip_status(first_name, last_name, status)
+        if result:
+            await ctx.send(f"Set {first_name} {last_name} VIP status to: {status}")
+        else:
+            await ctx.send(f"Member {first_name} {last_name} not found.")

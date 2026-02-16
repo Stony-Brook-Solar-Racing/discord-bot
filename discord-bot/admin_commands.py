@@ -191,18 +191,25 @@ class SolarRacing(Extension):
         required=True,
         opt_type=OptionType.STRING,
     )
+    @slash_option(
+        name="middle_name",
+        description="middle name of person (if they have one)",
+        required=False,
+        opt_type=OptionType.STRING,
+    )
     @admin_only()
-    async def add_time(self, ctx: SlashContext, first_name, last_name, time):
+    async def add_time(self, ctx: SlashContext, first_name, last_name, time, middle_name):
         try:
             float(time)
         except ValueError:
             await ctx.send("Invalid number. Provide a number only")
             return
-        result = solardb().add_time(first_name, last_name, float(time))
+        full_first = f"{first_name} {middle_name}" if middle_name else first_name
+        result = solardb().add_time(full_first, last_name, float(time))
         if result is None:
-            await ctx.send(f"{first_name} {last_name} does not exist")
+            await ctx.send(f"{full_first} {last_name} does not exist")
         else:
-            await ctx.send(f"added {time} hours to {first_name} {last_name}")
+            await ctx.send(f"added {time} hours to {full_first} {last_name}")
 
     @slash_command(name="task", description="Manage tasks")
     @admin_only()
@@ -299,10 +306,17 @@ class SolarRacing(Extension):
         required=True,
         opt_type=OptionType.BOOLEAN,
     )
+    @slash_option(
+        name="middle_name",
+        description="middle name of person (if they have one)",
+        required=False,
+        opt_type=OptionType.STRING,
+    )
     @admin_only()
-    async def set_vip(self, ctx: SlashContext, first_name, last_name, status):
-        result = solardb().set_vip_status(first_name, last_name, status)
+    async def set_vip(self, ctx: SlashContext, first_name, last_name, middle_name, status):
+        full_first = f"{first_name} {middle_name}" if middle_name else first_name
+        result = solardb().set_vip_status(full_first, last_name, status)
         if result:
-            await ctx.send(f"Set {first_name} {last_name} VIP status to: {status}")
+            await ctx.send(f"Set {full_first} {last_name} VIP status to: {status}")
         else:
-            await ctx.send(f"Member {first_name} {last_name} not found.")
+            await ctx.send(f"Member {full_first} {last_name} not found.")

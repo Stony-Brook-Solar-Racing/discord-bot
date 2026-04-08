@@ -191,25 +191,104 @@ class SolarRacing(Extension):
         required=True,
         opt_type=OptionType.STRING,
     )
-    @slash_option(
-        name="middle_name",
-        description="middle name of person (if they have one)",
-        required=False,
-        opt_type=OptionType.STRING,
-    )
     @admin_only()
-    async def add_time(self, ctx: SlashContext, first_name, last_name, time, middle_name):
+    async def add_time(self, ctx: SlashContext, first_name, last_name, time):
         try:
             float(time)
         except ValueError:
             await ctx.send("Invalid number. Provide a number only")
             return
-        full_first = f"{first_name} {middle_name}" if middle_name else first_name
-        result = solardb().add_time(full_first, last_name, float(time))
+        result = solardb().add_time(first_name, last_name, float(time))
         if result is None:
-            await ctx.send(f"{full_first} {last_name} does not exist")
+            await ctx.send(f"{first_name} {last_name} does not exist")
         else:
-            await ctx.send(f"added {time} hours to {full_first} {last_name}")
+            await ctx.send(f"added {time} hours to {first_name} {last_name}")
+    
+    @slash_command(name="add_group_time", description="Add different hours to multiple people")
+    @slash_option(
+        name="entry",
+        description="Format: First Last:Hours (separate multiple people with commas)",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    @admin_only()
+    async def add_group_time(self, ctx: SlashContext, entry: str):
+        parts = entry.split(',')
+        success_list = []
+        error_list = []
+        for item in parts:
+            try:
+                # Split "John Doe:5" into ["John Doe", "5"]
+                name_part, time_part = item.strip().rsplit(':', 1)
+                hours = float(time_part)
+                
+                # Split name into first and last
+                name_segments = name_part.strip().split(' ')
+                first_name = " ".join(name_segments[:-1])
+                last_name = name_segments[-1]
+                result = solardb().add_time(first_name, last_name, hours)
+                
+                if result:
+                    success_list.append(f"{first_name} {last_name} ({hours})")
+                else:
+                    error_list.append(f"{name_part} (Not found)")
+            except Exception:
+                error_list.append(f" Invalid format: {item}")
+        response = "\n".join(success_list + error_list)
+        await ctx.send(response)
+
+
+    @slash_command(name="add_same_hrs", description="Add the same amount of hours to multiple people")
+    @slash_option(
+        name="time",
+        description="The number of hours to add to everyone",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    @slash_option(
+        name="names",
+        description="List of names separated by commas (e.g., John Doe, Jane Smith)",
+        required=True,
+        opt_type=OptionType.STRING,
+    )
+    @admin_only()
+    async def add_same_hrs(self, ctx: SlashContext, time: str, names: str):
+        try:
+            hours = float(time)
+        except ValueError:
+            return await ctx.send("Invalid time. Please provide a number only.")
+
+        name_list = [n.strip() for n in names.split(',')]
+        
+        success_list = []
+        error_list = []
+
+        for full_name in name_list:
+            if not full_name:
+                continue
+                
+            parts = full_name.split(' ')
+            if len(parts) < 2:
+                error_list.append(f"{full_name} (Needs both first and last name)")
+                continue
+
+            first_name = " ".join(parts[:-1])
+            last_name = parts[-1]
+
+            result = solardb().add_time(first_name, last_name, hours)
+            
+            if result:
+                success_list.append(f"{first_name} {last_name}")
+            else:
+                error_list.append(f"{first_name} {last_name} (Not found)")
+
+        summary = f"added {hours} hours to"
+        if success_list:
+            summary += "\n" + "\n".join(success_list)
+        if error_list:
+            summary += "\nErrors:\n" + "\n".join(error_list)
+
+        await ctx.send(summary)
 
     @slash_command(name="task", description="Manage tasks")
     @admin_only()
@@ -287,6 +366,35 @@ class SolarRacing(Extension):
 
         await ctx.send(response_text)
 
+    @slash_command(name="rename_member", description="Change the name of a member")
+    @slash_option(
+        name="first_name",
+        description="current first name of person",
+        required=True,
+        opt_type=OptionType.STRING,)
+    @slash_option(
+        name="last_name",
+        description="current last name of person",
+        required=True,
+        opt_type=OptionType.STRING,)
+    @slash_option(
+        name="new_first_name",
+        description="new first name of person",
+        required=True,
+        opt_type=OptionType.STRING,)
+    @slash_option(
+        name="new_last_name",
+        description="new last name of person",
+        required=True,
+        opt_type=OptionType.STRING,)
+    @admin_only()
+    async def rename_member(self, ctx: SlashContext, first_name, last_name, new_first_name, new_last_name):
+        result = solardb().rename_member(first_name, last_name, new_first_name, new_last_name)
+        if result:
+            await ctx.send(f"Renamed {first_name} {last_name} to {new_first_name} {new_last_name}")
+        else:
+            await ctx.send(f"Member with name {first_name} {last_name} not found or new name already exists.")
+
     @slash_command(name="set_vip", description="Set a member's VIP status")
     @slash_option(
         name="first_name",
@@ -306,17 +414,10 @@ class SolarRacing(Extension):
         required=True,
         opt_type=OptionType.BOOLEAN,
     )
-    @slash_option(
-        name="middle_name",
-        description="middle name of person (if they have one)",
-        required=False,
-        opt_type=OptionType.STRING,
-    )
     @admin_only()
-    async def set_vip(self, ctx: SlashContext, first_name, last_name, middle_name, status):
-        full_first = f"{first_name} {middle_name}" if middle_name else first_name
-        result = solardb().set_vip_status(full_first, last_name, status)
+    async def set_vip(self, ctx: SlashContext, first_name, last_name, status):
+        result = solardb().set_vip_status(first_name, last_name, status)
         if result:
-            await ctx.send(f"Set {full_first} {last_name} VIP status to: {status}")
+            await ctx.send(f"Set {first_name} {last_name} VIP status to: {status}")
         else:
-            await ctx.send(f"Member {full_first} {last_name} not found.")
+            await ctx.send(f"Member {first_name} {last_name} not found.")

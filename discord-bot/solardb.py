@@ -266,3 +266,34 @@ class solardb:
             )
             self.connection.commit()
             return True
+
+    def rename_member(self, old_first_name, old_last_name, new_first_name, last_name):
+        old_first_name = old_first_name.lower()
+        old_last_name = old_last_name.lower()
+        new_first_name = new_first_name.lower()
+        new_last_name = last_name.lower()
+        with self.connection.cursor() as cur:
+            cur.execute(
+                "SELECT id_hash FROM members WHERE first_name = %s AND last_name = %s",
+                (old_first_name, old_last_name),
+            )
+            if cur.fetchone() is None:
+                return False
+
+            cur.execute(
+                "SELECT 1 FROM members WHERE first_name = %s AND last_name = %s",
+                (new_first_name, new_last_name),
+            )
+            if cur.fetchone() is not None:
+                return False
+
+            cur.execute(
+                """
+                UPDATE members
+                SET first_name = %s
+                WHERE first_name = %s
+                """,
+                (new_first_name, old_first_name),
+            )
+            self.connection.commit()
+            return True

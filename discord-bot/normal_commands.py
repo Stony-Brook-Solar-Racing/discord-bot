@@ -137,7 +137,7 @@ class NonAdmin(Extension):
     @slash_command(name="join_vip", description="Opt yourself in as a VIP member")
     @slash_option(
         name="first_name",
-        description="Your first name as it appears in the system",
+        description="Your first name as it appears in the system(if applicable middle is included)",
         required=True,
         opt_type=OptionType.STRING,
     )
@@ -147,23 +147,16 @@ class NonAdmin(Extension):
         required=True,
         opt_type=OptionType.STRING,
     )
-    @slash_option(
-        name="middle_name",
-        description="Your middle name as it appears in the system (if you have one)",
-        required=False,
-        opt_type=OptionType.STRING,
-    )
-    async def join_vip(self, ctx: SlashContext, first_name: str, last_name: str, middle_name: str):
-        full_first = f"{first_name} {middle_name}" if middle_name else first_name
-        result = solardb().set_vip_status(full_first, last_name, True)
+    async def join_vip(self, ctx: SlashContext, first_name: str, last_name: str):
+        result = solardb().set_vip_status(first_name, last_name, True)
         if result:
             await ctx.send(
-                f"Welcome to the club! {full_first} {last_name} is now a VIP.",
+                f"Welcome to the club! {first_name} {last_name} is now a VIP.",
                 ephemeral=True,
             )
         else:
             await ctx.send(
-                f"Could not find member {full_first} {last_name}.", ephemeral=True
+                f"Could not find member {first_name} {last_name}.", ephemeral=True
             )
 
     @interactions.slash_command(
